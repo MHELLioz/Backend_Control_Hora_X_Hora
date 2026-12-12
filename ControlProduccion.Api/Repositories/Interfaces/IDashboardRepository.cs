@@ -1,8 +1,9 @@
-using ControlProduccion.Api.DTOs;
+using ControlProduccion.Api.DTOs.Dashboard;
 
-namespace ControlProduccion.Api.Repositories.Interfaces;
+namespace ControlProduccion.Api.Repositories;
 
 public interface IDashboardRepository
 {
-    Task<DashboardRespuestaDto> ObtenerTablaDashboardAsync(int idLinea, DateOnly fecha, string turno);
+    Task<DashboardResponseDto> ObtenerDashboardAsync(int idLinea, DateTime fecha, string turno);
+    Task<List<LineaDto>> ObtenerLineasConCeldasAsync();
 }

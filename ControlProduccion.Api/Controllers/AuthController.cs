@@ -1,54 +1,39 @@
-using ControlProduccion.Api.DTOs;
-using ControlProduccion.Api.Repositories.Interfaces;
+using ControlProduccion.Api.DTOs.Auth;
+using ControlProduccion.Api.DTOs.Common;
 using ControlProduccion.Api.Services;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ControlProduccion.Api.Controllers;
 
 [ApiController]
-[Route("api/auth")]
+[Route("api/[controller]")]
 public class AuthController : ControllerBase
 {
-    private readonly IAuthRepository _authRepository;
-    private readonly JwtService _jwtService;
+    private readonly IAuthService _authService;
 
-    public AuthController(IAuthRepository authRepository, JwtService jwtService)
+    public AuthController(IAuthService authService)
     {
-        _authRepository = authRepository;
-        _jwtService = jwtService;
+        _authService = authService;
     }
 
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequestDto request)
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(LoginResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<LoginResponseDto>> Login([FromBody] LoginRequestDto request)
     {
-        var usuario = await _authRepository.ObtenerUsuarioPorEmpleadoAsync(request.NumeroEmpleado);
-        if (usuario == null)
-            return Unauthorized(new { mensaje = "Número de empleado o contraseña incorrectos." });
+        var resultado = await _authService.AutenticarAsync(request);
 
-        var hasher = new PasswordHasher<object>();
-        var resultado = hasher.VerifyHashedPassword(new object(), usuario.PasswordHash, request.Password);
-
-        if (resultado == PasswordVerificationResult.Failed)
-            return Unauthorized(new { mensaje = "Número de empleado o contraseña incorrectos." });
-
-        var token = _jwtService.GenerarToken(
-            usuario.IdUsuario,
-            usuario.NumeroEmpleado,
-            usuario.Nombre,
-            usuario.Rol
-        );
-
-        return Ok(new LoginResponseDto
+        if (resultado == null)
         {
-            Token = token,
-            Usuario = new UsuarioRespuestaDto
+            return Unauthorized(new OperacionResponseDto
             {
-                IdUsuario = usuario.IdUsuario,
-                Nombre = usuario.Nombre,
-                NumeroEmpleado = usuario.NumeroEmpleado,
-                Rol = usuario.Rol
-            }
-        });
+                Exito = false,
+                Mensaje = "Número de empleado o contraseña incorrectos."
+            });
+        }
+
+        return Ok(resultado);
     }
 }

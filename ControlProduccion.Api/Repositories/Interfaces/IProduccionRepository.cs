@@ -1,11 +1,12 @@
-using ControlProduccion.Api.DTOs;
+using ControlProduccion.Api.DTOs.Common;
+using ControlProduccion.Api.DTOs.Produccion;
 
-namespace ControlProduccion.Api.Repositories.Interfaces;
+namespace ControlProduccion.Api.Repositories;
 
 public interface IProduccionRepository
 {
-    Task GuardarRegistroHoraAsync(int idUsuario, GuardarRegistroDto dto);
-    Task RegistrarParoYRecalcularAsync(int idRegistro, int idUsuario, RegistrarParoDto dto);
-    Task ActualizarEstandarLineaAsync(int idLinea, int idUsuario, int nuevaMetaHora);
-    Task AsignarLiderPrestadoAsync(AsignarPrestamoDto dto);
+    Task<OperacionResponseDto> GuardarRegistroHoraAsync(int idUsuario, GuardarRegistroRequestDto dto);
+    Task RegistrarParoYRecalcularAsync(int idRegistro, int idUsuario, RegistrarParoRequestDto dto);
+    Task ActualizarEstandarLineaAsync(int idLinea, int nuevaMetaHora);
+    Task AsignarLiderPrestadoAsync(AsignarPrestamoRequestDto dto);
 }

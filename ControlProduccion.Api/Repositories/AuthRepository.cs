@@ -1,6 +1,4 @@
 using System.Data;
-using ControlProduccion.Api.DTOs;
-using ControlProduccion.Api.Repositories.Interfaces;
 using Microsoft.Data.SqlClient;
 
 namespace ControlProduccion.Api.Repositories;
@@ -12,34 +10,31 @@ public class AuthRepository : IAuthRepository
     public AuthRepository()
     {
         _connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
-                            ?? throw new InvalidOperationException("DB_CONNECTION_STRING no configurada.");
+            ?? throw new InvalidOperationException("DB_CONNECTION_STRING no configurada.");
     }
 
-    public async Task<UsuarioInfoDto?> ObtenerUsuarioPorEmpleadoAsync(string numeroEmpleado)
+    public async Task<UsuarioAuthData?> ObtenerPorNumeroEmpleadoAsync(string numeroEmpleado)
     {
-        const string query = @"
-            SELECT u.id_usuario, u.nombre, u.numero_empleado, u.password_hash, r.nombre_rol
-            FROM usuarios u
-            INNER JOIN roles r ON u.id_rol = r.id_rol
-            WHERE u.numero_empleado = @numero_empleado AND u.activo = 1;";
+        using var conn = new SqlConnection(_connectionString);
+        await conn.OpenAsync();
 
-        await using var connection = new SqlConnection(_connectionString);
-        await using var command = new SqlCommand(query, connection);
-        command.Parameters.AddWithValue("@numero_empleado", numeroEmpleado);
+        using var cmd = new SqlCommand("sp_SeguridadYCatalogos", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@method", "GetUserForLogin");
+        cmd.Parameters.AddWithValue("@numero_empleado", numeroEmpleado);
 
-        await connection.OpenAsync();
-        await using var reader = await command.ExecuteReaderAsync();
-
-        if (!await reader.ReadAsync())
+        using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync() || reader["code"].ToString() != "1")
             return null;
 
-        return new UsuarioInfoDto
+        return new UsuarioAuthData
         {
-            IdUsuario = reader.GetInt32("id_usuario"),
-            Nombre = reader.GetString("nombre"),
-            NumeroEmpleado = reader.GetString("numero_empleado"),
-            PasswordHash = reader.GetString("password_hash"),
-            Rol = reader.GetString("nombre_rol")
+            IdUsuario = Convert.ToInt32(reader["IdUsuario"]),
+            Nombre = reader["Nombre"].ToString() ?? string.Empty,
+            NumeroEmpleado = reader["NumeroEmpleado"].ToString() ?? string.Empty,
+            PasswordHash = reader["PasswordHash"].ToString() ?? string.Empty,
+            Activo = true,
+            NombreRol = reader["Rol"].ToString() ?? string.Empty
         };
     }
 }

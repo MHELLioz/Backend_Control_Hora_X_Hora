@@ -1,6 +1,6 @@
 using System.Data;
-using ControlProduccion.Api.DTOs;
-using ControlProduccion.Api.Repositories.Interfaces;
+using ControlProduccion.Api.DTOs.Common;
+using ControlProduccion.Api.DTOs.Produccion;
 using Microsoft.Data.SqlClient;
 
 namespace ControlProduccion.Api.Repositories;
@@ -12,79 +12,87 @@ public class ProduccionRepository : IProduccionRepository
     public ProduccionRepository()
     {
         _connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
-                            ?? throw new InvalidOperationException("DB_CONNECTION_STRING no configurada.");
+            ?? throw new InvalidOperationException("DB_CONNECTION_STRING no configurada.");
     }
 
-    public async Task GuardarRegistroHoraAsync(int idUsuario, GuardarRegistroDto dto)
+    public async Task<OperacionResponseDto> GuardarRegistroHoraAsync(int idUsuario, GuardarRegistroRequestDto dto)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await using var command = new SqlCommand("sp_GuardarRegistroHora", connection)
+        using var conn = new SqlConnection(_connectionString);
+        await conn.OpenAsync();
+
+        using var cmd = new SqlCommand("sp_GuardarRegistroHora", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@id_celda", dto.IdCelda);
+        cmd.Parameters.AddWithValue("@id_usuario", idUsuario);
+        cmd.Parameters.AddWithValue("@fecha", dto.Fecha.Date);
+        cmd.Parameters.AddWithValue("@turno", dto.Turno);
+        cmd.Parameters.AddWithValue("@bloque_horario", dto.BloqueHorario);
+        cmd.Parameters.AddWithValue("@cantidad_real", dto.CantidadReal);
+        cmd.Parameters.AddWithValue("@piezas_calidad", dto.PiezasCalidad);
+        cmd.Parameters.AddWithValue("@minutos_tiempo_muerto", dto.MinutosTiempoMuerto);
+        cmd.Parameters.AddWithValue("@seguridad_ok", dto.SeguridadOk);
+        cmd.Parameters.AddWithValue("@calidad_ok", dto.CalidadOk);
+        cmd.Parameters.AddWithValue("@observaciones_sq", (object?)dto.ObservacionesSq ?? DBNull.Value);
+
+        using var reader = await cmd.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
         {
-            CommandType = CommandType.StoredProcedure
-        };
+            bool exito = reader["code"].ToString() == "1";
+            string mensaje = reader["message"].ToString() ?? string.Empty;
+            int? idGenerado = exito && reader["IdRegistro"] != DBNull.Value
+                ? Convert.ToInt32(reader["IdRegistro"])
+                : null;
 
-        command.Parameters.AddWithValue("@id_celda", dto.IdCelda);
-        command.Parameters.AddWithValue("@id_usuario", idUsuario);
-        command.Parameters.AddWithValue("@fecha", dto.Fecha.ToDateTime(TimeOnly.MinValue));
-        command.Parameters.AddWithValue("@turno", dto.Turno);
-        command.Parameters.AddWithValue("@bloque_horario", dto.BloqueHorario);
-        command.Parameters.AddWithValue("@cantidad_real", dto.CantidadReal);
-        command.Parameters.AddWithValue("@piezas_calidad", dto.PiezasCalidad);
-        command.Parameters.AddWithValue("@minutos_tiempo_muerto", dto.MinutosTiempoMuerto);
-        command.Parameters.AddWithValue("@seguridad_ok", dto.SeguridadOk);
-        command.Parameters.AddWithValue("@calidad_ok", dto.CalidadOk);
-        command.Parameters.AddWithValue("@observaciones_sq", (object?)dto.ObservacionesSq ?? DBNull.Value);
+            return new OperacionResponseDto
+            {
+                Exito = exito,
+                Mensaje = mensaje,
+                IdGenerado = idGenerado
+            };
+        }
 
-        await connection.OpenAsync();
-        await command.ExecuteNonQueryAsync();
+        return new OperacionResponseDto { Exito = false, Mensaje = "No se recibió respuesta de la base de datos." };
     }
 
-    public async Task RegistrarParoYRecalcularAsync(int idRegistro, int idUsuario, RegistrarParoDto dto)
+    public async Task RegistrarParoYRecalcularAsync(int idRegistro, int idUsuario, RegistrarParoRequestDto dto)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await using var command = new SqlCommand("sp_RegistrarParoYRecalcular", connection)
-        {
-            CommandType = CommandType.StoredProcedure
-        };
+        using var conn = new SqlConnection(_connectionString);
+        await conn.OpenAsync();
 
-        command.Parameters.AddWithValue("@id_registro", idRegistro);
-        command.Parameters.AddWithValue("@id_usuario", idUsuario);
-        command.Parameters.AddWithValue("@motivo", dto.Motivo);
-        command.Parameters.AddWithValue("@minutos", dto.Minutos);
+        using var cmd = new SqlCommand("sp_RegistrarParoYRecalcular", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@id_registro", idRegistro);
+        cmd.Parameters.AddWithValue("@id_usuario", idUsuario);
+        cmd.Parameters.AddWithValue("@motivo", dto.Motivo);
+        cmd.Parameters.AddWithValue("@minutos", dto.Minutos);
 
-        await connection.OpenAsync();
-        await command.ExecuteNonQueryAsync();
+        await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task ActualizarEstandarLineaAsync(int idLinea, int idUsuario, int nuevaMetaHora)
+    public async Task ActualizarEstandarLineaAsync(int idLinea, int nuevaMetaHora)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await using var command = new SqlCommand("sp_ActualizarEstandarLinea", connection)
-        {
-            CommandType = CommandType.StoredProcedure
-        };
+        using var conn = new SqlConnection(_connectionString);
+        await conn.OpenAsync();
 
-        command.Parameters.AddWithValue("@id_linea", idLinea);
-        command.Parameters.AddWithValue("@nueva_meta_hora", nuevaMetaHora);
-        command.Parameters.AddWithValue("@id_usuario", idUsuario);
+        using var cmd = new SqlCommand("sp_ActualizarEstandarLinea", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@id_linea", idLinea);
+        cmd.Parameters.AddWithValue("@nueva_meta_hora", nuevaMetaHora);
 
-        await connection.OpenAsync();
-        await command.ExecuteNonQueryAsync();
+        await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task AsignarLiderPrestadoAsync(AsignarPrestamoDto dto)
+    public async Task AsignarLiderPrestadoAsync(AsignarPrestamoRequestDto dto)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await using var command = new SqlCommand("sp_AsignarLiderPrestado", connection)
-        {
-            CommandType = CommandType.StoredProcedure
-        };
+        using var conn = new SqlConnection(_connectionString);
+        await conn.OpenAsync();
 
-        command.Parameters.AddWithValue("@id_usuario", dto.IdUsuario);
-        command.Parameters.AddWithValue("@id_linea", dto.IdLinea);
-        command.Parameters.AddWithValue("@fecha_fin", dto.FechaFin);
+        using var cmd = new SqlCommand("sp_AsignarLiderPrestado", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@id_usuario", dto.IdUsuario);
+        cmd.Parameters.AddWithValue("@id_linea", dto.IdLinea);
+        cmd.Parameters.AddWithValue("@fecha_fin", dto.FechaFin);
 
-        await connection.OpenAsync();
-        await command.ExecuteNonQueryAsync();
+        await cmd.ExecuteNonQueryAsync();
     }
 }

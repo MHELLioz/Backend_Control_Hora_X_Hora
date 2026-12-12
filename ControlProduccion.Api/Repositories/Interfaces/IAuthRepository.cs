@@ -1,8 +1,6 @@
-using ControlProduccion.Api.DTOs;
-
-namespace ControlProduccion.Api.Repositories.Interfaces;
+namespace ControlProduccion.Api.Repositories;
 
 public interface IAuthRepository
 {
-    Task<UsuarioInfoDto?> ObtenerUsuarioPorEmpleadoAsync(string numeroEmpleado);
+    Task<UsuarioAuthData?> ObtenerPorNumeroEmpleadoAsync(string numeroEmpleado);
 }

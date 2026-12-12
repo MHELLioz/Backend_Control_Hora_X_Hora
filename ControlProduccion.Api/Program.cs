@@ -1,22 +1,25 @@
 using System.Text;
 using ControlProduccion.Api.Middlewares;
 using ControlProduccion.Api.Repositories;
-using ControlProduccion.Api.Repositories.Interfaces;
 using ControlProduccion.Api.Services;
 using DotNetEnv;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
-// Cargar variables desde el archivo .env
 Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Controladores y OpenAPI
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// 2. Configurar CORS para permitir peticiones desde tu Frontend
+// Inyección de Dependencias
+builder.Services.AddScoped<IAuthRepository, AuthRepository>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
+builder.Services.AddScoped<IProduccionRepository, ProduccionRepository>();
+
+// CORS
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
@@ -27,8 +30,12 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 3. Configurar Autenticación JWT
-var jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY")!;
+// Configuración JWT
+var jwtSecret = Environment.GetEnvironmentVariable("JWT_SECRET_KEY")
+    ?? throw new InvalidOperationException("JWT_SECRET_KEY no configurada.");
+var jwtIssuer = Environment.GetEnvironmentVariable("JWT_ISSUER") ?? "ControlProduccionApi";
+var jwtAudience = Environment.GetEnvironmentVariable("JWT_AUDIENCE") ?? "ControlProduccionFrontend";
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -38,19 +45,13 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = Environment.GetEnvironmentVariable("JWT_ISSUER"),
-            ValidAudience = Environment.GetEnvironmentVariable("JWT_AUDIENCE"),
+            ValidIssuer = jwtIssuer,
+            ValidAudience = jwtAudience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret))
         };
     });
 
 builder.Services.AddAuthorization();
-
-// 4. Inyección de Dependencias (Servicios y Repositorios)
-builder.Services.AddScoped<JwtService>();
-builder.Services.AddScoped<IAuthRepository, AuthRepository>();
-builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
-builder.Services.AddScoped<IProduccionRepository, ProduccionRepository>();
 
 var app = builder.Build();
 
@@ -61,9 +62,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("FrontendPolicy");
 
-// Validar API Key antes de procesar autenticación y controladores
+// 1ra Capa de Seguridad: API Key
 app.UseMiddleware<ApiKeyMiddleware>();
 
+// 2da Capa de Seguridad: JWT y Roles
 app.UseAuthentication();
 app.UseAuthorization();
 

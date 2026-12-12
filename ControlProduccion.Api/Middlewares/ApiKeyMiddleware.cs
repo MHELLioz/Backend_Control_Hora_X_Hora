@@ -1,3 +1,6 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+
 namespace ControlProduccion.Api.Middlewares;
 
 public class ApiKeyMiddleware
@@ -12,25 +15,36 @@ public class ApiKeyMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        // Permitir acceso libre a la ruta de OpenAPI/Swagger en desarrollo
         if (context.Request.Path.StartsWithSegments("/openapi"))
         {
             await _next(context);
             return;
         }
 
-        if (!context.Request.Headers.TryGetValue(API_KEY_HEADER, out var extractedApiKey))
+        if (!context.Request.Headers.TryGetValue(API_KEY_HEADER, out var extractedApiKey) || string.IsNullOrWhiteSpace(extractedApiKey))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            await context.Response.WriteAsJsonAsync(new { mensaje = "Falta el encabezado X-Api-Key." });
+            await context.Response.WriteAsJsonAsync(new { code = "0", message = "Falta el encabezado X-Api-Key." });
             return;
         }
 
-        var expectedApiKey = Environment.GetEnvironmentVariable("APP_API_KEY");
-        if (string.IsNullOrEmpty(expectedApiKey) || !expectedApiKey.Equals(extractedApiKey))
+        var connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION_STRING")
+            ?? throw new InvalidOperationException("DB_CONNECTION_STRING no configurada.");
+
+        using var conn = new SqlConnection(connectionString);
+        await conn.OpenAsync();
+
+        using var cmd = new SqlCommand("sp_SeguridadYCatalogos", conn);
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@method", "ValidateApiKey");
+        cmd.Parameters.AddWithValue("@key_value", extractedApiKey.ToString());
+
+        using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync() || reader["code"].ToString() != "1")
         {
+            var msg = reader.HasRows ? reader["message"].ToString() : "La API Key no es válida o no está activa.";
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsJsonAsync(new { mensaje = "API Key inválida." });
+            await context.Response.WriteAsJsonAsync(new { code = "0", message = msg });
             return;
         }
 

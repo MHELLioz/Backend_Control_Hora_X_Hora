@@ -1,5 +1,7 @@
-using ControlProduccion.Api.DTOs;
-using ControlProduccion.Api.Repositories.Interfaces;
+using System.Security.Claims;
+using ControlProduccion.Api.DTOs.Common;
+using ControlProduccion.Api.DTOs.Produccion;
+using ControlProduccion.Api.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -11,89 +13,92 @@ namespace ControlProduccion.Api.Controllers;
 [Authorize]
 public class ProduccionController : ControllerBase
 {
-    private readonly IProduccionRepository _produccionRepository;
+    private readonly IProduccionRepository _produccionRepo;
 
-    public ProduccionController(IProduccionRepository produccionRepository)
+    public ProduccionController(IProduccionRepository produccionRepo)
     {
-        _produccionRepository = produccionRepository;
+        _produccionRepo = produccionRepo;
     }
 
     private int ObtenerIdUsuarioAutenticado()
     {
-        var claim = User.FindFirst("id_usuario")?.Value;
+        var claim = User.FindFirstValue(ClaimTypes.NameIdentifier);
         return int.TryParse(claim, out var id) ? id : 0;
     }
 
     [HttpPost("registros")]
-    [Authorize(Roles = "Operador,Lider,Supervisor,Admin")]
-    public async Task<IActionResult> GuardarRegistro([FromBody] GuardarRegistroDto dto)
+    [Authorize(Roles = "Operador,Lider")]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<OperacionResponseDto>> GuardarRegistro([FromBody] GuardarRegistroRequestDto dto)
     {
-        try
+        int idUsuario = ObtenerIdUsuarioAutenticado();
+        var resultado = await _produccionRepo.GuardarRegistroHoraAsync(idUsuario, dto);
+
+        if (!resultado.Exito)
         {
-            var idUsuario = ObtenerIdUsuarioAutenticado();
-            await _produccionRepository.GuardarRegistroHoraAsync(idUsuario, dto);
-            return Ok(new { mensaje = "Registro horario guardado y eficiencia calculada correctamente." });
+            if (resultado.Mensaje.Contains("Solo una Líder") || resultado.Mensaje.Contains("asignación titular"))
+                return StatusCode(StatusCodes.Status403Forbidden, resultado);
+
+            return BadRequest(resultado);
         }
-        catch (SqlException ex)
-        {
-            return ManejarErrorSql(ex);
-        }
+
+        return Ok(resultado);
     }
 
     [HttpPost("registros/{id:int}/paros")]
-    [Authorize(Roles = "Operador,Lider,Supervisor,Admin")]
-    public async Task<IActionResult> RegistrarParo(int id, [FromBody] RegistrarParoDto dto)
+    [Authorize(Roles = "Lider")]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<OperacionResponseDto>> RegistrarParo(int id, [FromBody] RegistrarParoRequestDto dto)
     {
         try
         {
-            var idUsuario = ObtenerIdUsuarioAutenticado();
-            await _produccionRepository.RegistrarParoYRecalcularAsync(id, idUsuario, dto);
-            return Ok(new { mensaje = "Tiempo muerto registrado y eficiencia recalculada." });
+            int idUsuario = ObtenerIdUsuarioAutenticado();
+            await _produccionRepo.RegistrarParoYRecalcularAsync(id, idUsuario, dto);
+
+            return Ok(new OperacionResponseDto
+            {
+                Exito = true,
+                Mensaje = "Tiempo muerto registrado y eficiencia recalculada."
+            });
         }
-        catch (SqlException ex)
+        catch (SqlException ex) when (ex.Number >= 50000)
         {
-            return ManejarErrorSql(ex);
+            return BadRequest(new OperacionResponseDto
+            {
+                Exito = false,
+                Mensaje = ex.Message
+            });
         }
     }
 
     [HttpPut("lineas/{id:int}/estandar")]
-    [Authorize(Roles = "Supervisor,Gerente,Admin")]
-    public async Task<IActionResult> ActualizarEstandar(int id, [FromBody] ActualizarEstandarDto dto)
+    [Authorize(Roles = "Supervisor,Gerente")]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<OperacionResponseDto>> ActualizarEstandar(int id, [FromBody] ActualizarEstandarRequestDto dto)
     {
-        try
+        await _produccionRepo.ActualizarEstandarLineaAsync(id, dto.NuevaMetaHora);
+
+        return Ok(new OperacionResponseDto
         {
-            var idUsuario = ObtenerIdUsuarioAutenticado();
-            await _produccionRepository.ActualizarEstandarLineaAsync(id, idUsuario, dto.NuevaMetaHora);
-            return Ok(new { mensaje = $"Estándar de producción actualizado a {dto.NuevaMetaHora} piezas/hora." });
-        }
-        catch (SqlException ex)
-        {
-            return ManejarErrorSql(ex);
-        }
+            Exito = true,
+            Mensaje = "Meta estándar actualizada para registros futuros."
+        });
     }
 
     [HttpPost("asignaciones/prestamo")]
-    [Authorize(Roles = "Supervisor,Gerente,Admin")]
-    public async Task<IActionResult> AsignarPrestamo([FromBody] AsignarPrestamoDto dto)
+    [Authorize(Roles = "Supervisor,Gerente")]
+    [ProducesResponseType(typeof(OperacionResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<OperacionResponseDto>> AsignarPrestamo([FromBody] AsignarPrestamoRequestDto dto)
     {
-        try
-        {
-            await _produccionRepository.AsignarLiderPrestadoAsync(dto);
-            return Ok(new { mensaje = "Asignación temporal registrada exitosamente." });
-        }
-        catch (SqlException ex)
-        {
-            return ManejarErrorSql(ex);
-        }
-    }
+        await _produccionRepo.AsignarLiderPrestadoAsync(dto);
 
-    private IActionResult ManejarErrorSql(SqlException ex)
-    {
-        return ex.Number switch
+        return Ok(new OperacionResponseDto
         {
-            50001 or 50002 => StatusCode(StatusCodes.Status403Forbidden, new { mensaje = ex.Message }),
-            50003 => BadRequest(new { mensaje = ex.Message }),
-            _ => StatusCode(StatusCodes.Status500InternalServerError, new { mensaje = "Error en base de datos.", detalle = ex.Message })
-        };
+            Exito = true,
+            Mensaje = "Líder asignado temporalmente a la línea."
+        });
     }
 }
